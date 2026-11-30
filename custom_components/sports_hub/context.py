@@ -28,7 +28,7 @@ def f1_bridge(hass):
     for key in ('current_session','session_status'):
         state=hass.states.get(entities.get(key,''))
         if state:live[key]={'state':state.state,'updated_at':state.last_updated.isoformat(),
-            'attributes':{k:v for k,v in state.attributes.items() if k in ('name','last_label','start','end','live_status')}}
+            'attributes':{k:v for k,v in state.attributes.items() if k in ('name','last_label','start','end','gmt_offset','live_status')}}
     return {'available':True,'entry_id':entry.entry_id,'cards_enabled':enabled,'module_url':'/local/f1-sensor-live-data-card/register.js','entities':entities,'live':live}
 
 

@@ -80,17 +80,33 @@ def result_rows(page,kind):
     return rows if len(rows)>=2 else []
 
 
+def session_start(attrs):
+    """F1 Sensor reports session times as local track time plus a separate gmt_offset."""
+    attrs=attrs or {};value=attrs.get('start')
+    parsed=parse_time(value)
+    if parsed or not isinstance(value,str):return parsed
+    match=re.fullmatch(r'([+-])?(\d{1,2}):(\d{2})(?::(\d{2}))?',str(attrs.get('gmt_offset') or '').strip())
+    if not match:return None
+    try:local=datetime.fromisoformat(value)
+    except (ValueError,OverflowError):return None
+    if local.tzinfo:return None
+    sign=-1 if match.group(1)=='-' else 1
+    offset=timedelta(hours=int(match.group(2)),minutes=int(match.group(3)),seconds=int(match.group(4) or 0))
+    if offset>timedelta(hours=14):return None
+    return (local-sign*offset).replace(tzinfo=timezone.utc)
+
+
 def weekend_session(race,live=None,now=None):
     """Bind live state by session date, never by the provider's remembered label alone."""
     now=now or datetime.now(timezone.utc);live=live or {}
     current=live.get('current_session') or {};status=live.get('session_status') or {}
-    attrs=current.get('attributes') or {};start=parse_time(attrs.get('start'))
+    attrs=current.get('attributes') or {};start=session_start(attrs)
     date=parse_time((race or {}).get('date'))
     sessions=[parse_time(s.get('date')) for s in (race or {}).get('sessions',[])]
     first=min((s for s in sessions if s),default=date)
     if not start or not date or not first or start>now+timedelta(hours=12) or not first-timedelta(hours=12)<=start<=date+timedelta(hours=48):return {}
     label=str(attrs.get('name') or attrs.get('last_label') or current.get('state') or '').lower().replace(' ','')
-    status_attrs=status.get('attributes') or {};status_start=parse_time(status_attrs.get('start'))
+    status_attrs=status.get('attributes') or {};status_start=session_start(status_attrs)
     # Status and current-session entities may update separately at a session boundary.
     state=str(status.get('state') or '').lower() if status_start==start else ''
     if not state:state=str(attrs.get('live_status') or '').lower()

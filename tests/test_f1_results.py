@@ -1,7 +1,7 @@
 """Published classifications must remain scoped and distinct from qualifying."""
 from datetime import datetime, timezone
 import unittest
-from custom_components.sports_hub.f1_results import parse_result_page,result_root,result_rows,select_weekend,jolpica_qualifying
+from custom_components.sports_hub.f1_results import parse_result_page,result_root,result_rows,select_weekend,jolpica_qualifying,session_start,weekend_session
 
 def page(kind='qualifying',position='2'):
     headers=['Pos.','No.','Driver','Team']+(['Q1','Q2','Q3'] if kind=='qualifying' else ['Time'])
@@ -50,3 +50,26 @@ class F1ResultsTests(unittest.TestCase):
     def test_jolpica_results_from_a_different_weekend_are_rejected(self):
         data={'MRData':{'RaceTable':{'Races':[{'season':'2026','round':'19','QualifyingResults':[{'position':'1'}]}]}}}
         self.assertEqual(jolpica_qualifying(data,'2026','20'),[])
+
+
+class F1SensorLocalTimeTests(unittest.TestCase):
+    """F1 Sensor 6.x publishes local track time without zone plus gmt_offset (Qatar 2026)."""
+    race={'round':'22','date':'2026-11-29T16:00:00Z'}
+    following={'round':'23','date':'2026-12-06T13:00:00Z'}
+    def live(self,status,live_status,updated):
+        attrs={'name':'Race','type':'Race','start':'2026-11-29T19:00:00','end':'2026-11-29T21:00:00','gmt_offset':'03:00:00','live_status':live_status}
+        return {'current_session':{'state':'Race','attributes':attrs,'updated_at':updated},
+                'session_status':{'state':status,'attributes':{'start':'2026-11-29T19:00:00','gmt_offset':'03:00:00'},'updated_at':updated}}
+    def test_local_start_with_offset_is_converted_to_utc(self):
+        self.assertEqual(session_start({'start':'2026-11-29T19:00:00','gmt_offset':'03:00:00'}),datetime(2026,11,29,16,tzinfo=timezone.utc))
+        self.assertEqual(session_start({'start':'2026-11-21T20:00:00','gmt_offset':'-08:00:00'}),datetime(2026,11,22,4,tzinfo=timezone.utc))
+        self.assertEqual(session_start({'start':'2026-11-08T17:00:00Z'}),datetime(2026,11,8,17,tzinfo=timezone.utc))
+        self.assertIsNone(session_start({'start':'2026-11-29T19:00:00'}))
+        self.assertIsNone(session_start({'start':'2026-11-29T19:00:00','gmt_offset':'bad'}))
+    def test_running_race_is_live_and_finished_race_advances(self):
+        now=datetime(2026,11,29,16,30,tzinfo=timezone.utc)
+        session=weekend_session(self.race,self.live('live','Started',now.isoformat()),now)
+        self.assertTrue(session['race']);self.assertTrue(session['active']);self.assertFalse(session['finished'])
+        self.assertEqual(select_weekend([self.race,self.following],now,self.live('live','Started',now.isoformat())),self.race)
+        later=datetime(2026,11,29,17,35,tzinfo=timezone.utc)
+        self.assertEqual(select_weekend([self.race,self.following],later,self.live('finalised','Finished',later.isoformat())),self.following)
